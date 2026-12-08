@@ -314,7 +314,44 @@ function setStatus(msg, kind){
   statusEl.className = 'status' + (kind ? ' '+kind : ' info');
 }
 
+let fileSelected = false;
+
+async function importStickerClubWinner() {
+  const id = new URLSearchParams(location.hash.slice(1)).get('sticker');
+  if (!id) return;
+  try {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('digitalfactory-stickerclub-v1');
+      request.onupgradeneeded = () => request.transaction.abort();
+      request.onerror = () => reject(new Error('Ouvre le gagnant depuis Sticker Club sur le même appareil et dans le même navigateur.'));
+      request.onsuccess = () => resolve(request.result);
+    });
+    let item;
+    try {
+      item = await new Promise((resolve, reject) => {
+        const request = db.transaction('images', 'readonly').objectStore('images').get(id);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+    if (!item) throw new Error('Ce visuel a été retiré de Sticker Club.');
+    let image = item.blob;
+    if (!image) {
+      const url = new URL('../Stickerclub/public/stickers/', location.href);
+      const response = await fetch(new URL(encodeURIComponent(id) + '.webp', url));
+      if (!response.ok) throw new Error('Le visuel de départ est indisponible.');
+      image = await response.blob();
+    }
+    if (!fileSelected) handleFile(new File([image], image.name || item.title, {type: image.type}));
+  } catch (error) {
+    if (!fileSelected) setStatus(error.message || 'Impossible de charger le sticker gagnant.', 'error');
+  }
+}
+
 function handleFile(file){
+  fileSelected = true;
   // Pas de filtrage sur file.type : iOS/Android renvoient souvent un type vide ou inattendu
   // pour une image parfaitement valide. On laisse le décodeur du navigateur trancher.
   invalidatePreview();
@@ -527,6 +564,7 @@ downloadBtn.addEventListener('click', ()=>{
     setStatus('Erreur pendant la génération du PDF : ' + err.message, 'error');
   }
 });
+if (typeof location !== 'undefined' && location.hash) importStickerClubWinner();
 </script>
 </body>
 </html>
